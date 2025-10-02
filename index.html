@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jeopardy del Quejódromo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Configuración personalizada de la fuente Inter y fondo */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #1f2937; /* Gris oscuro para ambiente de juego */
+        }
+        .board-tile {
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+            user-select: none;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+        }
+        .board-tile:hover:not(.answered) {
+            transform: scale(1.03);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .answered {
+            cursor: not-allowed;
+            background-color: #4b5563 !important; /* Gris más oscuro cuando ya está respondida */
+            color: #9ca3af !important;
+            opacity: 0.8;
+            pointer-events: none;
+        }
+        .category-header {
+            background-color: #374151; /* Gris medio para cabeceras */
+            text-transform: uppercase;
+            font-weight: 800;
+            color: #f3f4f6;
+        }
+        .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(5px);
+        }
+        .setup-container {
+            min-height: 80vh;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- Título de la Aplicación -->
+        <h1 class="text-4xl sm:text-5xl font-extrabold text-center mb-6 text-yellow-400">
+            <span class="block">JEOPARDY</span> DEL QUEJÓDROMO
+        </h1>
+        <p class="text-center text-gray-300 mb-8 text-lg">
+            ¡El desahogo es la respuesta!
+        </p>
+
+        <!-- PANTALLA DE CONFIGURACIÓN (SETUP) -->
+        <div id="setup-screen" class="setup-container flex flex-col justify-center items-center p-6 bg-gray-800 rounded-xl shadow-2xl">
+            <h2 class="text-3xl font-bold text-white mb-6">Configuración del Juego (Solo Host)</h2>
+
+            <!-- Selector de Modo de Preguntas -->
+            <div class="w-full max-w-2xl p-4 bg-gray-700 rounded-lg mb-6 shadow-inner">
+                <p class="text-white font-semibold mb-3">1. Selecciona el modo de preguntas:</p>
+                <div class="flex space-x-4">
+                    <button id="mode-default-btn" onclick="setMode(true)" class="flex-1 py-2 px-4 rounded-lg font-bold transition duration-150 border-2 border-yellow-500 bg-yellow-500 text-gray-900">
+                        Usar Predeterminadas
+                    </button>
+                    <button id="mode-custom-btn" onclick="setMode(false)" class="flex-1 py-2 px-4 rounded-lg font-bold transition duration-150 border-2 border-gray-500 text-white hover:bg-gray-600">
+                        Crear Manualmente
+                    </button>
+                </div>
+            </div>
+
+            <!-- Botón de Descarga -->
+            <button onclick="downloadAnswers()" class="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-3 px-6 rounded-lg transition duration-150 shadow-lg mb-6 w-full max-w-2xl">
+                Descargar Clave de Respuestas Actuales (JSON)
+            </button>
+            
+            <!-- SECCIÓN DE ENTRADA MANUAL DE PREGUNTAS (OCULTA POR DEFECTO) -->
+            <div id="manual-input-section" class="w-full max-w-2xl hidden">
+                <h3 class="text-2xl font-bold text-white mb-4 border-b border-gray-600 pb-2">2. Entrada Manual</h3>
+
+                <!-- AÑADIR CATEGORÍA -->
+                <div class="bg-gray-700 p-4 rounded-lg shadow-md mb-4">
+                    <label for="new-category-name" class="block text-gray-300 font-semibold mb-2">Añadir Nueva Categoría:</label>
+                    <div class="flex space-x-2">
+                        <input type="text" id="new-category-name" class="flex-grow p-2 bg-gray-900 text-white rounded-lg border border-gray-700" placeholder="Ej: Quejas de Mascotas">
+                        <button onclick="addCategory()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition duration-150">
+                            Añadir
+                        </button>
+                    </div>
+                </div>
+
+                <!-- AÑADIR PREGUNTA A CATEGORÍA SELECCIONADA -->
+                <div class="bg-gray-700 p-4 rounded-lg shadow-md">
+                    <h4 class="text-xl font-semibold text-white mb-3">Añadir Pregunta:</h4>
+                    
+                    <label for="category-select" class="block text-gray-300 font-semibold mb-2">Seleccionar Categoría:</label>
+                    <select id="category-select" onchange="renderQuestionList()" class="w-full p-2 bg-gray-900 text-white rounded-lg border border-gray-700 mb-4"></select>
+
+                    <label for="clue-input" class="block text-gray-300 font-semibold mb-2">Pista (La pregunta para el público):</label>
+                    <input type="text" id="clue-input" class="w-full p-2 bg-gray-900 text-white rounded-lg border border-gray-700 mb-4" placeholder="Ej: Es la queja más común sobre el café de la oficina.">
+
+                    <div class="flex space-x-4 mb-4">
+                        <div class="flex-1">
+                            <label for="points-input" class="block text-gray-300 font-semibold mb-2">Puntos:</label>
+                            <input type="number" id="points-input" class="w-full p-2 bg-gray-900 text-white rounded-lg border border-gray-700" placeholder="Ej: 300" min="100" step="100" value="100">
+                        </div>
+                        <div class="flex-1">
+                            <label for="answer-input" class="block text-gray-300 font-semibold mb-2">Respuesta Sugerida (Solo para el Host):</label>
+                            <input type="text" id="answer-input" class="w-full p-2 bg-gray-900 text-white rounded-lg border border-gray-700" placeholder="Ej: ¿Qué es que no hay azúcar?">
+                        </div>
+                    </div>
+                    
+                    <button onclick="addQuestion()" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition duration-150">
+                        Guardar Pregunta a Categoría Seleccionada
+                    </button>
+
+                    <!-- Lista de Preguntas Añadidas -->
+                    <div class="mt-4 border-t border-gray-600 pt-4">
+                        <h5 class="text-gray-300 font-semibold mb-2">Preguntas en la Categoría Actual:</h5>
+                        <ul id="question-list" class="space-y-2 text-sm text-gray-400">
+                            <!-- Se llena con JS -->
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="mt-8 bg-green-600 hover:bg-green-700 text-white font-bold py-4 px-8 rounded-lg transition duration-150 shadow-xl w-full max-w-2xl text-xl">
+                ¡Iniciar Juego!
+            </button>
+
+            <p id="setup-message" class="text-red-400 mt-4 font-medium hidden"></p>
+        </div>
+
+        <!-- PANTALLA DE JUEGO PRINCIPAL -->
+        <div id="game-screen" class="hidden">
+            <!-- Marcador de Equipos -->
+            <div class="flex flex-wrap justify-center sm:justify-center space-x-2 sm:space-x-4 mb-8">
+                <div id="team1-score-card" class="bg-blue-600 p-3 sm:p-4 rounded-lg shadow-xl w-full sm:w-1/3 max-w-xs text-center border-b-4 border-blue-800 transform hover:scale-[1.02] transition duration-200">
+                    <h2 class="text-xl font-bold text-white uppercase">Equipo 1</h2>
+                    <p id="team1-score" class="text-4xl sm:text-5xl font-extrabold text-white mt-1">0</p>
+                </div>
+                <div id="team2-score-card" class="bg-red-600 p-3 sm:p-4 rounded-lg shadow-xl w-full sm:w-1/3 max-w-xs text-center border-b-4 border-red-800 transform hover:scale-[1.02] transition duration-200 mt-4 sm:mt-0">
+                    <h2 class="text-xl font-bold text-white uppercase">Equipo 2</h2>
+                    <p id="team2-score" class="text-4xl sm:text-5xl font-extrabold text-white mt-1">0</p>
+                </div>
+            </div>
+
+            <!-- Tablero de Jeopardy -->
+            <div id="jeopardy-board" class="grid grid-cols-6 gap-2 sm:gap-4">
+                <!-- El tablero se llenará con JavaScript -->
+            </div>
+
+            <!-- Controles del Host -->
+            <div class="mt-8 p-4 bg-gray-700 rounded-lg shadow-lg text-center">
+                <h3 class="text-white text-lg font-semibold mb-2">Notas Importantes para el Host (No se proyectan)</h3>
+                <p class="text-gray-400 text-sm">Las respuestas sugeridas se encuentran en el archivo JSON descargado o memorizadas. Puntúa la respuesta según la **creatividad, humor o empatía** del equipo.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- FOOTER AÑADIDO -->
+    <footer class="mt-8 text-center text-gray-500 text-sm py-4">
+        © 2025 | Adriana A. Barrios Rodríguez
+    </footer>
+
+    <!-- Modal para Mostrar la Pista y Controlar el Puntaje (Proyectable) -->
+    <div id="clue-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-overlay">
+        <div class="bg-white rounded-xl shadow-2xl max-w-3xl w-full p-6 sm:p-10 border-t-8 border-yellow-500 transform scale-95 transition-transform duration-300" id="modal-content">
+            <h2 id="modal-category" class="text-3xl font-extrabold text-gray-900 mb-2"></h2>
+            <p id="modal-points" class="text-xl font-semibold text-yellow-600 mb-6"></p>
+
+            <!-- Área de la Pista: LO ÚNICO QUE SE PROYECTA AL PÚBLICO -->
+            <div class="bg-yellow-100 p-4 sm:p-8 rounded-lg border-l-4 border-yellow-500 mb-8">
+                <p class="text-sm font-medium text-yellow-700 mb-2 uppercase">¡PISTA!</p>
+                <p id="modal-clue" class="text-2xl sm:text-4xl font-black text-gray-900"></p>
+            </div>
+            
+            <!-- CONTROLES DE PUNTAJE (Solo Host) -->
+            <div class="mt-8 border-t pt-4">
+                <p class="text-lg font-semibold text-gray-800 mb-3">ACTUALIZAR PUNTAJE:</p>
+                
+                <div class="flex flex-col sm:flex-row gap-4 justify-between">
+                    <!-- Botones para Equipo 1 -->
+                    <div class="flex-1 bg-blue-100 p-3 rounded-lg border border-blue-300">
+                        <p class="font-bold text-blue-800 mb-2">Equipo 1</p>
+                        <button onclick="updateScore(1, true)" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md mb-2">
+                            <span id="score-add-1">Sumar +Puntos</span>
+                        </button>
+                        <button onclick="updateScore(1, false)" class="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md">
+                            <span id="score-subtract-1">Restar -Puntos / Tomar Shot</span>
+                        </button>
+                    </div>
+
+                    <!-- Botones para Equipo 2 -->
+                    <div class="flex-1 bg-red-100 p-3 rounded-lg border border-red-300">
+                        <p class="font-bold text-red-800 mb-2">Equipo 2</p>
+                        <button onclick="updateScore(2, true)" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md mb-2">
+                            <span id="score-add-2">Sumar +Puntos</span>
+                        </button>
+                        <button onclick="updateScore(2, false)" class="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md">
+                            <span id="score-subtract-2">Restar -Puntos / Tomar Shot</span>
+                        </button>
+                    </div>
+                </div>
+
+                <button onclick="closeModal()" class="mt-6 w-full bg-gray-800 hover:bg-gray-900 text-white font-bold py-3 rounded-lg transition duration-150 shadow-lg">
+                    Cerrar Pista y Volver al Tablero
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Datos por defecto (incluyen respuestas sugeridas, pero solo se usan para descarga del Host)
+        const DEFAULT_GAME_BOARD_DATA = {
+            "Trabajo": [
+                { points: 100, clue: "Excusa clásica para llegar tarde al trabajo", answer: "¿Qué es “El tráfico” o “Me quedé dormido”?" },
+                { points: 200, clue: "Frase del jefe que te saca de quicio", answer: "¿Qué es “Necesitamos unir fuerzas”?" },
+                { points: 300, clue: "Compañero que te interrumpe constantemente", answer: "¿Quién es “El que no para de hablar”?" },
+                { points: 400, clue: "Plataforma laboral que más odias abrir", answer: "¿Qué es “Teams” o “Zoom”?" },
+                { points: 500, clue: "Desafío imposible justo antes de vacaciones", answer: "¿Qué es “Terminar proyecto urgente” o “Pendientes acumulados”?" },
+            ],
+            "Familia": [
+                { points: 100, clue: "Pregunta incómoda que nunca falta en las reuniones familiares", answer: "¿Qué es “¿Para cuándo los hijos?”?" },
+                { points: 200, clue: "La tía que trae un chisme nuevo en cada reunión", answer: "¿Quién es “La tía chismosa”?" },
+                { points: 300, clue: "El menú navideño que genera discusiones", answer: "¿Qué es “Tamales vs pavo” o “Ponche o champurrado”?" },
+                { points: 400, clue: "Vacaciones familiares llenas de drama", answer: "¿Qué es “La pelea por la habitación” o “Discusión por excursiones”?" },
+                { points: 500, clue: "Tradición familiar que desearías cambiar", answer: "¿Qué es “El brindis eterno” o “Cantar con desafino”?" },
+            ],
+            "Vida Cotidiana": [
+                { points: 100, clue: "Lo que olvidaste comprar en casa", answer: "¿Qué es “Papel higiénico” o “Pan”?" },
+                { points: 200, clue: "Trámite que odias hacer cada año", answer: "¿Qué es “Renovar la licencia” o “Declarar impuestos”?" },
+                { points: 300, clue: "Tráfico que siempre te hace llegar tarde", answer: "¿Qué es “Hora pico en la ciudad”?" },
+                { points: 400, clue: "Problema con internet en casa", answer: "¿Qué es “Caídas constantes”?" },
+                { points: 500, clue: "Desperfecto en casa en mala época", answer: "¿Qué es “Calefacción rota en invierno”?" },
+            ],
+            "Cosas de los Treintañeros": [
+                { points: 100, clue: "Dolor nuevo que aparece al subir escaleras", answer: "¿Qué es “Dolor de rodillas o espalda”?" },
+                { points: 200, clue: "Mejor regalo a los 30", answer: "¿Qué son “Electrodomésticos”?" },
+                { points: 300, clue: "Nuevo hobby en casa", answer: "¿Qué es “Cultivar plantas” o “Jardinería urbana”?" },
+                { points: 400, clue: "Pregunta familiar que temes", answer: "¿Qué es “¿Para cuándo te casas?” o “¿Y los hijos?”" },
+                { points: 500, clue: "Rutina fitness que siempre empiezas luego", answer: "¿Qué es “Comenzar correr o ir al gimnasio”?" },
+            ],
+            "Salud y Bienestar": [
+                { points: 100, clue: "Excusa para evitar ejercicio", answer: "¿Qué es “No tengo tiempo” o “Estoy muy cansado”?" },
+                { points: 200, clue: "Alimento saludable que odias", answer: "¿Qué es “Brócoli” o “Coliflor”?" },
+                { points: 300, clue: "Síntoma que consultas en Google", answer: "¿Qué es “Dolor de cabeza” o “Tristeza inexplicable”?" },
+                { points: 400, clue: "Gimnasio pagado y poco usado", answer: "¿Qué es “Membresía olvidada”?" },
+                { points: 500, clue: "Insomnio post pandemia", answer: "¿Qué es “Dificultad para dormir por preocupaciones”?" },
+            ],
+            "Wildcard (Comodín)": [
+                { points: 100, clue: "Pérdida misteriosa en casa", answer: "¿Qué es “Perder calcetines”?" },
+                { points: 200, clue: "Pelea por último trozo", answer: "¿Qué es “La última rebanada de pizza”?" },
+                { points: 300, clue: "Mensaje mal corregido por autocorrector", answer: "¿Qué es “Enviar frase sin sentido”?" },
+                { points: 400, clue: "Fingir que la comida quemada fue intencional", answer: "¿Qué es “Decir que es un estilo quemado” en la cocina?" },
+                { points: 500, clue: "Dar like accidental a fotos antiguas", answer: "¿Qué es “Like sin querer en redes sociales”?" },
+            ]
+        };
+
+        let GAME_BOARD_DATA = DEFAULT_GAME_BOARD_DATA; // Datos activos
+        let CUSTOM_GAME_BOARD_DATA = {}; // Datos creados por el usuario
+        let useDefaultData = true; // Estado: true = usar DEFAULT_GAME_BOARD_DATA, false = usar CUSTOM_GAME_BOARD_DATA
+
+        // Estado del juego
+        let currentScores = {
+            1: 0,
+            2: 0
+        };
+        let currentClue = null; // Para almacenar la referencia a la pista seleccionada
+
+        // Elementos UI
+        const setupScreen = document.getElementById('setup-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const setupMessage = document.getElementById('setup-message');
+        const modeDefaultBtn = document.getElementById('mode-default-btn');
+        const modeCustomBtn = document.getElementById('mode-custom-btn');
+        const manualInputSection = document.getElementById('manual-input-section');
+        const categorySelect = document.getElementById('category-select');
+        const questionList = document.getElementById('question-list');
+        const newCategoryNameInput = document.getElementById('new-category-name');
+        const clueInput = document.getElementById('clue-input');
+        const pointsInput = document.getElementById('points-input');
+        const answerInput = document.getElementById('answer-input');
+
+        /**
+         * Cambia el modo de entrada de preguntas (Default o Manual).
+         * @param {boolean} useDefault - Si es true, usa datos por defecto. Si es false, usa datos manuales.
+         */
+        function setMode(useDefault) {
+            useDefaultData = useDefault;
+
+            if (useDefault) {
+                // Modo Predeterminado
+                modeDefaultBtn.classList.add('bg-yellow-500', 'text-gray-900', 'border-yellow-500');
+                modeDefaultBtn.classList.remove('bg-gray-600', 'text-white', 'border-gray-500', 'hover:bg-gray-600');
+                modeCustomBtn.classList.remove('bg-yellow-500', 'text-gray-900', 'border-yellow-500');
+                modeCustomBtn.classList.add('bg-transparent', 'text-white', 'border-gray-500', 'hover:bg-gray-600');
+                manualInputSection.classList.add('hidden');
+                GAME_BOARD_DATA = DEFAULT_GAME_BOARD_DATA;
+                showMessage('Usando las preguntas predeterminadas.', 'success');
+            } else {
+                // Modo Manual
+                modeCustomBtn.classList.add('bg-yellow-500', 'text-gray-900', 'border-yellow-500');
+                modeCustomBtn.classList.remove('bg-gray-600', 'text-white', 'border-gray-500', 'hover:bg-gray-600');
+                modeDefaultBtn.classList.remove('bg-yellow-500', 'text-gray-900', 'border-yellow-500');
+                modeDefaultBtn.classList.add('bg-transparent', 'text-white', 'border-gray-500', 'hover:bg-gray-600');
+                manualInputSection.classList.remove('hidden');
+                GAME_BOARD_DATA = CUSTOM_GAME_BOARD_DATA;
+                renderCategorySelect();
+                showMessage('Usando las preguntas que ingreses manualmente.', 'success');
+            }
+        }
+
+        /**
+         * Renderiza el selector de categorías basado en CUSTOM_GAME_BOARD_DATA.
+         */
+        function renderCategorySelect() {
+            categorySelect.innerHTML = '';
+            const categories = Object.keys(CUSTOM_GAME_BOARD_DATA);
+            
+            if (categories.length === 0) {
+                categorySelect.innerHTML = '<option value="">-- Añade una categoría primero --</option>';
+            } else {
+                categories.forEach(category => {
+                    const option = document.createElement('option');
+                    option.value = category;
+                    option.textContent = `${category} (${CUSTOM_GAME_BOARD_DATA[category].length} preguntas)`;
+                    categorySelect.appendChild(option);
+                });
+                // Seleccionar la primera categoría por defecto
+                categorySelect.value = categories[0] || '';
+            }
+            renderQuestionList();
+        }
+
+        /**
+         * Añade una nueva categoría a CUSTOM_GAME_BOARD_DATA.
+         */
+        function addCategory() {
+            const categoryName = newCategoryNameInput.value.trim();
+            if (!categoryName) {
+                showMessage('El nombre de la categoría no puede estar vacío.', 'error');
+                return;
+            }
+            if (CUSTOM_GAME_BOARD_DATA[categoryName]) {
+                showMessage('Esa categoría ya existe. Intenta otro nombre.', 'error');
+                return;
+            }
+
+            CUSTOM_GAME_BOARD_DATA[categoryName] = [];
+            newCategoryNameInput.value = '';
+            renderCategorySelect();
+            showMessage(`Categoría "${categoryName}" añadida.`, 'success');
+        }
+
+        /**
+         * Añade una nueva pregunta a la categoría seleccionada en CUSTOM_GAME_BOARD_DATA.
+         */
+        function addQuestion() {
+            const category = categorySelect.value;
+            const clue = clueInput.value.trim();
+            const points = parseInt(pointsInput.value, 10);
+            const answer = answerInput.value.trim();
+
+            if (!category) {
+                showMessage('Debes seleccionar o añadir una categoría primero.', 'error');
+                return;
+            }
+            if (!clue || !answer || !points || points < 100 || points % 100 !== 0) {
+                showMessage('Rellena todos los campos de la pregunta correctamente (Puntos deben ser múltiplos de 100).', 'error');
+                return;
+            }
+
+            const newQuestion = { points, clue, answer, answered: false };
+            CUSTOM_GAME_BOARD_DATA[category].push(newQuestion);
+
+            // Limpiar formulario y actualizar lista
+            clueInput.value = '';
+            pointsInput.value = 100; // Mantener un valor por defecto
+            answerInput.value = '';
+            renderQuestionList();
+            renderCategorySelect(); // Para actualizar el contador de preguntas en el select
+            showMessage(`Pregunta de ${points} puntos añadida a "${category}".`, 'success');
+        }
+
+        /**
+         * Muestra la lista de preguntas añadidas en la categoría seleccionada.
+         */
+        function renderQuestionList() {
+            const category = categorySelect.value;
+            questionList.innerHTML = '';
+
+            if (!category || !CUSTOM_GAME_BOARD_DATA[category]) {
+                questionList.innerHTML = '<li class="text-gray-500">Selecciona una categoría para ver sus preguntas.</li>';
+                return;
+            }
+
+            const questions = CUSTOM_GAME_BOARD_DATA[category];
+
+            if (questions.length === 0) {
+                questionList.innerHTML = `<li class="text-gray-500">No hay preguntas añadidas aún en "${category}".</li>`;
+                return;
+            }
+            
+            // Ordenar por puntos para una mejor visualización
+            questions.sort((a, b) => a.points - b.points);
+
+            questions.forEach((q, index) => {
+                const li = document.createElement('li');
+                li.className = 'flex justify-between items-center bg-gray-900 p-2 rounded-lg';
+                li.innerHTML = `
+                    <span class="font-bold text-yellow-400">${q.points} pts:</span>
+                    <span class="truncate ml-2">${q.clue}</span>
+                    <button onclick="removeQuestion('${category}', ${index})" class="text-red-400 hover:text-red-500 ml-4 font-bold">X</button>
+                `;
+                questionList.appendChild(li);
+            });
+        }
+
+        /**
+         * Elimina una pregunta específica por categoría e índice.
+         */
+        function removeQuestion(category, index) {
+            if (CUSTOM_GAME_BOARD_DATA[category] && CUSTOM_GAME_BOARD_DATA[category].length > index) {
+                // Remove 1 element at the specified index
+                const removed = CUSTOM_GAME_BOARD_DATA[category].splice(index, 1); 
+                
+                // Since removing changes the indices, we must re-render the list immediately.
+                renderCategorySelect(); 
+                renderQuestionList();
+                showMessage(`Pregunta de ${removed[0].points} pts eliminada de "${category}".`, 'error');
+            }
+        }
+
+        /**
+         * Maneja el inicio del juego, cargando datos (predeterminados o manuales).
+         */
+        function startGame() {
+            if (!useDefaultData) {
+                // Verificar que el modo manual tenga al menos una categoría y una pregunta
+                const categories = Object.keys(CUSTOM_GAME_BOARD_DATA);
+                const totalQuestions = categories.reduce((count, cat) => count + CUSTOM_GAME_BOARD_DATA[cat].length, 0);
+
+                if (totalQuestions === 0) {
+                    showMessage('Debes añadir al menos una pregunta para iniciar el juego en modo manual.', 'error');
+                    return;
+                }
+                GAME_BOARD_DATA = CUSTOM_GAME_BOARD_DATA;
+                showMessage('Juego iniciado con las preguntas personalizadas.', 'success');
+            } else {
+                GAME_BOARD_DATA = DEFAULT_GAME_BOARD_DATA;
+                showMessage('Juego iniciado con las preguntas predeterminadas.', 'success');
+            }
+
+            // Ocultar setup y mostrar juego
+            setupScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            initializeBoard();
+        }
+
+        /**
+         * Muestra mensajes temporales en la pantalla de configuración.
+         * @param {string} message - Mensaje a mostrar.
+         * @param {string} type - 'success' o 'error'.
+         */
+        function showMessage(message, type) {
+            setupMessage.textContent = message;
+            setupMessage.classList.remove('hidden', 'text-green-400', 'text-red-400');
+            setupMessage.classList.add(type === 'success' ? 'text-green-400' : 'text-red-400');
+            clearTimeout(setupMessage.timer);
+            setupMessage.timer = setTimeout(() => {
+                setupMessage.classList.add('hidden');
+            }, 5000);
+        }
+
+        /**
+         * Descarga las respuestas sugeridas para el Host en formato JSON.
+         */
+        function downloadAnswers() {
+            // Descarga los datos actualmente seleccionados
+            const dataToDownload = useDefaultData ? DEFAULT_GAME_BOARD_DATA : CUSTOM_GAME_BOARD_DATA;
+
+            // Prepara los datos para la descarga (formato legible)
+            const dataString = JSON.stringify(dataToDownload, null, 2);
+            const blob = new Blob([dataString], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = useDefaultData ? 'jeopardy_quejodromo_respuestas_predeterminadas.json' : 'jeopardy_quejodromo_respuestas_personalizadas.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            showMessage('Clave de Respuestas descargada.', 'success');
+        }
+
+        /**
+         * Inicializa el tablero de Jeopardy y sus categorías.
+         */
+        function initializeBoard() {
+            const board = document.getElementById('jeopardy-board');
+            const categories = Object.keys(GAME_BOARD_DATA);
+            board.innerHTML = ''; // Limpiar
+
+            // Determinar cuántas columnas necesitamos (máximo 6)
+            const numCategories = categories.length > 6 ? 6 : categories.length;
+            board.style.gridTemplateColumns = `repeat(${numCategories}, minmax(0, 1fr))`;
+
+            categories.slice(0, 6).forEach(category => {
+                // 1. Crear la cabecera de la categoría
+                const header = document.createElement('div');
+                header.className = 'category-header p-3 sm:p-4 text-center rounded-t-lg shadow-md';
+                header.textContent = category.toUpperCase();
+                board.appendChild(header);
+
+                // 2. Crear las celdas de pista para la categoría
+                const categoryClues = GAME_BOARD_DATA[category];
+                // Ordenar las pistas por puntos
+                categoryClues.sort((a, b) => a.points - b.points);
+
+                categoryClues.forEach((clue, index) => {
+                    const tile = document.createElement('button');
+                    tile.id = `tile-${category}-${clue.points}`;
+                    tile.className = 'board-tile flex items-center justify-center p-3 sm:p-5 text-2xl sm:text-4xl font-black text-white bg-green-700 rounded-lg shadow-lg hover:bg-green-600 transition duration-150';
+                    tile.textContent = clue.points;
+                    tile.dataset.category = category;
+                    tile.dataset.points = clue.points;
+                    tile.dataset.index = index; // Usamos el índice para acceder al dato original
+                    
+                    // Inicializar estado 'answered' si no existe
+                    if (typeof clue.answered === 'undefined') {
+                        clue.answered = false;
+                    }
+                    if (clue.answered) {
+                        tile.classList.add('answered');
+                        tile.classList.remove('bg-green-700', 'hover:bg-green-600');
+                    }
+
+                    tile.onclick = () => openClue(category, clue.points, index);
+                    board.appendChild(tile);
+                });
+            });
+        }
+
+        /**
+         * Abre el modal con la pista seleccionada.
+         * @param {string} category - Nombre de la categoría.
+         * @param {number} points - Puntos de la pista.
+         * @param {number} index - Índice de la pista dentro de la categoría.
+         */
+        function openClue(category, points, index) {
+            const clueData = GAME_BOARD_DATA[category][index];
+
+            // Guarda la referencia de la pista actual para el manejo del puntaje
+            currentClue = { category, points, index };
+
+            // Llenar el modal (NOTA: NO se incluye la respuesta sugerida)
+            document.getElementById('modal-category').textContent = category.toUpperCase();
+            document.getElementById('modal-points').textContent = `${points} Puntos`;
+            document.getElementById('modal-clue').textContent = clueData.clue;
+
+            // Actualizar el texto de los botones de puntaje en el modal
+            document.getElementById('score-add-1').textContent = `Sumar +${points}`;
+            document.getElementById('score-subtract-1').textContent = `Restar -Puntos / Tomar Shot`;
+            document.getElementById('score-add-2').textContent = `Sumar +${points}`;
+            document.getElementById('score-subtract-2').textContent = `Restar -Puntos / Tomar Shot`;
+
+
+            // Mostrar el modal
+            const modal = document.getElementById('clue-modal');
+            const modalContent = document.getElementById('modal-content');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => {
+                modalContent.classList.remove('scale-95');
+                modalContent.classList.add('scale-100');
+            }, 10);
+        }
+
+        /**
+         * Actualiza el puntaje de un equipo y marca la pista como respondida.
+         * @param {number} teamId - 1 o 2.
+         * @param {boolean} isCorrect - true para sumar, false para restar.
+         */
+        function updateScore(teamId, isCorrect) {
+            if (!currentClue) return;
+
+            const { points, index, category } = currentClue;
+            const scoreElement = document.getElementById(`team${teamId}-score`);
+            
+            let pointsToChange = isCorrect ? points : -points;
+            
+            // 1. Actualizar puntaje
+            currentScores[teamId] += pointsToChange;
+            scoreElement.textContent = currentScores[teamId];
+            
+            // 2. Marcar la pista como respondida en los datos
+            GAME_BOARD_DATA[category][index].answered = true;
+
+            // 3. Actualizar el aspecto de la ficha en el tablero
+            const tile = document.getElementById(`tile-${category}-${points}`);
+            if (tile) {
+                tile.classList.add('answered');
+                tile.classList.remove('bg-green-700', 'hover:bg-green-600');
+                tile.onclick = null; // Deshabilitar clic
+            }
+            
+            // 4. Cerrar el modal
+            closeModal();
+        }
+
+        /**
+         * Cierra el modal de la pista.
+         */
+        function closeModal() {
+            const modal = document.getElementById('clue-modal');
+            const modalContent = document.getElementById('modal-content');
+
+            modalContent.classList.remove('scale-100');
+            modalContent.classList.add('scale-95');
+
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                currentClue = null; // Limpia la pista actual
+            }, 300);
+        }
+
+        // Mostrar la pantalla de configuración y configurar el modo por defecto al cargar
+        window.onload = () => {
+             setupScreen.classList.remove('hidden');
+             // Inicializar en modo Default al cargar
+             setMode(true); 
+             // Inicializar el modo custom data a vacío para que el host pueda empezar a construir
+             CUSTOM_GAME_BOARD_DATA = {};
+             renderCategorySelect();
+        };
+    </script>
+</body>
+</html>
